@@ -1,4 +1,6 @@
 streamlit
 python-pptx
 python-docx
+pypdf
+openpyxl
 PyPDF2

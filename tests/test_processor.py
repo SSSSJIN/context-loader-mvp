@@ -162,6 +162,22 @@ class TestContextFormatter(unittest.TestCase):
         self.assertIn("| Item | Price |", xlsx_out)
         self.assertIn("| Widget | 5000 |", xlsx_out)
 
+    def test_extract_xlsx_with_openpyxl_workbook(self):
+        import openpyxl
+
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Budget"
+        ws.append(["부서", "예산"])
+        ws.append(["개발팀", 12000000])
+        buf = io.BytesIO()
+        wb.save(buf)
+
+        out = ContextFormatter.extract_by_extension("budget.xlsx", buf.getvalue())
+        self.assertIn("[Sheet: Budget]", out)
+        self.assertIn("| 부서 | 예산 |", out)
+        self.assertIn("| 개발팀 | 12000000 |", out)
+
     def test_estimate_tokens(self):
         self.assertEqual(ContextFormatter.estimate_tokens(""), 0)
         self.assertGreater(ContextFormatter.estimate_tokens("안녕하세요 hello world"), 5)

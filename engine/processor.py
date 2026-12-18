@@ -372,7 +372,7 @@ class ContextFormatter:
                         sections.append(f"\n\n[Sheet: {sheet_name}]{md_table}")
                 wb.close()
                 return ContextFormatter.clean_text("".join(sections))
-            except ImportError:
+            except Exception:
                 return ContextFormatter._extract_xlsx_stdlib(file_bytes)
         except Exception as e:
             return f"XLSX 텍스트 추출 중 오류가 발생했습니다: {e}"
