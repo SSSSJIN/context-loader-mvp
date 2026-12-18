@@ -4,3 +4,5 @@ config/settings.py
 .env
 *.pyc
 .streamlit/
+build/
+dist/
