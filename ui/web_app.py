@@ -31,7 +31,7 @@ def render_ui():
         (LEVEL_NONE, LEVEL_BASIC, LEVEL_STRICT),
         index=1,
     )
-    st.sidebar.caption("※ Level 1 : 이메일/전화/주민·사업자·카드번호 | Level 2 : 금액/단가 포함")
+    st.sidebar.caption("※ Level 1 : 이메일/전화/주민·외국인등록·여권·운전면허·사업자·카드번호 | Level 2 : 금액/단가 포함")
 
     masking_mode = st.sidebar.radio(
         "마스킹 방식:",

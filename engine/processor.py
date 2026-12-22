@@ -53,6 +53,30 @@ def _is_valid_luhn(number_str: str) -> bool:
     return checksum % 10 == 0
 
 
+def _is_valid_rrn_date(value: str) -> bool:
+    """주민·외국인등록번호 앞 6자리(YYMMDD)가 실제 날짜 범위인지 확인해 일반 13자리 숫자 오탐을 줄입니다."""
+    digits = re.sub(r"\D", "", value)
+    if len(digits) != 13:
+        return False
+    month, day = int(digits[2:4]), int(digits[4:6])
+    return 1 <= month <= 12 and 1 <= day <= 31
+
+
+_DIGIT_NORMALIZED_CATEGORIES = {"PHONE", "CARD", "RRN", "BIZ_NO", "PASSPORT", "DRIVER_LICENSE"}
+
+
+def _normalize_entity(category: str, value: str) -> str:
+    """하이픈·공백·대소문자 표기만 다른 같은 대상이 같은 토큰을 받도록 비교용 키를 정규화합니다."""
+    if category == "PHONE":
+        digits = re.sub(r"\D", "", value)
+        return "0" + digits[2:] if digits.startswith("82") else digits
+    if category in _DIGIT_NORMALIZED_CATEGORIES:
+        return re.sub(r"[\s\-.]", "", value).upper()
+    if category == "EMAIL":
+        return value.lower()
+    return value
+
+
 def _escape_md_cell(text: str) -> str:
     cleaned = re.sub(r"\s+", " ", (text or "").replace("\r", " ").replace("\n", " ")).strip()
     return cleaned.replace("|", "\\|")
@@ -140,7 +164,7 @@ class ContextFormatter:
             counts[category] = counts.get(category, 0) + 1
             if not reversible:
                 return mask_text
-            key = (category, original)
+            key = (category, _normalize_entity(category, original))
             if key not in reverse_lookup:
                 type_seq[category] = type_seq.get(category, 0) + 1
                 placeholder = f"[{category}_{type_seq[category]}]"
@@ -184,11 +208,26 @@ class ContextFormatter:
                 r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}",
                 "EMAIL",
             )
-            # 주민등록번호 (6자리-[1-4]6자리)
+            # 주민등록번호·외국인등록번호 (뒷자리 첫 숫자 1~8, 하이픈 생략 허용, 앞 6자리 날짜 검증)
             result_text = _sub_pattern(
                 result_text,
-                r"(?<!\d)\d{6}-[1-4]\d{6}(?!\d)",
+                r"(?<!\d)\d{6}[-\s]?[1-8]\d{6}(?!\d)",
                 "RRN",
+                validator=_is_valid_rrn_date,
+            )
+            # 운전면허번호 (지역 2자리-2자리-6자리-2자리, 하이픈 형식만: Microsoft Purview SIT 정의 기준)
+            result_text = _sub_pattern(
+                result_text,
+                r"(?<!\d)(?:1[1-9]|2[0-6]|28)-\d{2}-\d{6}-\d{2}(?!\d)",
+                "DRIVER_LICENSE",
+            )
+            # 여권번호 (구형 M12345678, 신형 M123A4567). 부품코드 오탐 방지를 위해 '여권/passport' 키워드 뒤 15자 이내만
+            passport_pattern = re.compile(
+                r"((?:여권|passport)[^\n]{0,15}?)(?<![A-Za-z0-9])([MSROD](?:\d{8}|\d{3}[A-Z]\d{4}))(?![A-Za-z0-9])",
+                re.IGNORECASE,
+            )
+            result_text = passport_pattern.sub(
+                lambda m: m.group(1) + _allocate_token("PASSPORT", m.group(2).upper()), result_text
             )
             # 사업자등록번호 (3-2-5)
             result_text = _sub_pattern(
@@ -197,16 +236,18 @@ class ContextFormatter:
                 "BIZ_NO",
             )
             # 신용카드번호 (Luhn 체크섬 검증으로 일반 부품번호 오탐 방지)
+            # 16자리(구분자 생략 허용, 주요 브랜드 시작 숫자 3~6)와 15자리 AMEX(4-6-5)
             result_text = _sub_pattern(
                 result_text,
-                r"(?<!\d)(?:\d{4}[-\s]){3}\d{4}(?!\d)",
+                r"(?<!\d)(?:[3-6]\d{3}[-\s]?(?:\d{4}[-\s]?){2}\d{4}|3[47]\d{2}[-\s]?\d{6}[-\s]?\d{5})(?!\d)",
                 "CARD",
                 validator=_is_valid_luhn,
             )
-            # 휴대전화 및 유선전화 (하이픈/공백/점 구분 허용)
+            # 휴대전화(+82 국가번호 허용), 유선전화, 인터넷전화(070), 안심번호(050X)
             result_text = _sub_pattern(
                 result_text,
-                r"(?<!\d)(?:01[016789][-\s.]?\d{3,4}[-\s.]?\d{4}|0(?:2|[3-6]\d)[-\s.]\d{3,4}[-\s.]\d{4})(?!\d)",
+                r"(?<![\d+])(?:(?:\+82[-\s.]?|0)1[016789][-\s.]?\d{3,4}[-\s.]?\d{4}"
+                r"|0(?:2|[3-6]\d|70|50\d)[-\s.]\d{3,4}[-\s.]\d{4})(?!\d)",
                 "PHONE",
             )
 
@@ -251,7 +292,27 @@ class ContextFormatter:
         restored = text
         for placeholder in sorted(mapping.keys(), key=len, reverse=True):
             restored = restored.replace(placeholder, mapping[placeholder])
-        return restored
+
+        # LLM이 토큰 모양을 바꾼 경우([EMAIL 1], [ email-1 ], 괄호 없는 EMAIL_1) 보조 복원
+        canonical = {}
+        for placeholder, original in mapping.items():
+            m = re.fullmatch(r"\[([A-Z_]+?)_(\d+)\]", placeholder)
+            if m:
+                canonical[(m.group(1), m.group(2))] = original
+        if not canonical:
+            return restored
+        categories = "|".join(sorted({re.escape(c) for c, _ in canonical}, key=len, reverse=True))
+        variant = re.compile(
+            rf"\[\s*({categories})[\s_\-]*(\d+)\s*\]|(?<![A-Za-z0-9_])({categories})_(\d+)(?![A-Za-z0-9_])",
+            re.IGNORECASE,
+        )
+
+        def _variant_repl(match: re.Match) -> str:
+            cat = (match.group(1) or match.group(3)).upper()
+            num = match.group(2) or match.group(4)
+            return canonical.get((cat, num), match.group(0))
+
+        return variant.sub(_variant_repl, restored)
 
     @staticmethod
     def _parse_pptx_table(shape) -> str:

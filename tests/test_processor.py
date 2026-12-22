@@ -182,6 +182,45 @@ class TestContextFormatter(unittest.TestCase):
         self.assertEqual(ContextFormatter.estimate_tokens(""), 0)
         self.assertGreater(ContextFormatter.estimate_tokens("안녕하세요 hello world"), 5)
 
+    def test_extended_identifier_detection(self):
+        text = (
+            "외국인 900101-5234567, 붙여쓴 번호 9001011234567, 부품코드 1234567890123\n"
+            "카드 4111111111111111 / 3782 822463 10005, 도면번호 1234-5678-9012-3456\n"
+            "인터넷전화 070-1234-5678"
+        )
+        result = ContextFormatter.mask_with_audit(text, LEVEL_BASIC)
+        self.assertEqual(result.counts.get("RRN"), 2)
+        self.assertIn("1234567890123", result.masked_text)  # 날짜가 아닌 13자리 숫자는 유지
+        self.assertEqual(result.counts.get("CARD"), 2)
+        self.assertIn("1234-5678-9012-3456", result.masked_text)  # Luhn 불일치 유지
+        self.assertEqual(result.counts.get("PHONE"), 1)
+        self.assertNotIn("070-1234-5678", result.masked_text)
+
+    def test_passport_and_driver_license_detection(self):
+        text = "여권번호: M123A4567, Passport no. S12345678, 부품코드 M12345678, 운전면허 11-23-123456-78"
+        result = ContextFormatter.mask_with_audit(text, LEVEL_BASIC)
+        self.assertEqual(result.counts.get("PASSPORT"), 2)
+        self.assertIn("부품코드 M12345678", result.masked_text)  # 키워드 없는 코드는 유지
+        self.assertEqual(result.counts.get("DRIVER_LICENSE"), 1)
+        restored = ContextFormatter.rehydrate_text(result.masked_text, result.mapping)
+        self.assertEqual(restored, text)
+
+    def test_same_entity_with_different_formatting_shares_token(self):
+        text = "담당 010-1234-5678, 문자 01012345678, 해외 +82 10-1234-5678, 메일 Kim@Example.com / kim@example.com"
+        result = ContextFormatter.mask_with_audit(text, LEVEL_BASIC)
+        self.assertEqual(result.counts.get("PHONE"), 3)
+        self.assertEqual([k for k in result.mapping if k.startswith("[PHONE_")], ["[PHONE_1]"])
+        self.assertEqual([k for k in result.mapping if k.startswith("[EMAIL_")], ["[EMAIL_1]"])
+
+    def test_rehydrate_tolerates_llm_token_variants(self):
+        mapping = {"[EMAIL_1]": "kim@example.com", "[BIZ_NO_1]": "123-45-67890", "[TERM_12]": "가나상사"}
+        llm_output = "연락 [EMAIL 1], 등록 [ biz_no-1 ], 고객 TERM_12 및 [TERM_99] 유지"
+        restored = ContextFormatter.rehydrate_text(llm_output, mapping)
+        self.assertIn("kim@example.com", restored)
+        self.assertIn("123-45-67890", restored)
+        self.assertIn("고객 가나상사", restored)
+        self.assertIn("[TERM_99]", restored)
+
 
 if __name__ == "__main__":
     unittest.main()
