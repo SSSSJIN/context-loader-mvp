@@ -32,6 +32,12 @@ streamlit run main.py
 python -m unittest discover -s tests -v
 ```
 
+### Windows 실행파일 빌드
+```powershell
+pip install pyinstaller
+pyinstaller --noconfirm SafeContext_Loader.spec   # 결과 : dist/SafeContext_Loader.exe
+```
+
 ## 🛠️ Tech Stack (기술 스택)
 * **Frontend**: `Streamlit` (Python-based Web UI)
 * **Parsing Engine**: `python-pptx`, `pypdf`, `python-docx`, `openpyxl`

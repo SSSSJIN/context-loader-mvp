@@ -1,5 +1,8 @@
 import streamlit as st
-from config.settings import APP_TITLE
+try:
+    from config.settings import APP_TITLE
+except ImportError:  # config/settings.py는 .gitignore 대상이라 새로 받은 저장소에는 없음
+    APP_TITLE = "Context Loader MVP 🚀"
 from engine.processor import (
     LEVEL_BASIC,
     LEVEL_NONE,
