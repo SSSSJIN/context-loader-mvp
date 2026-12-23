@@ -6,3 +6,4 @@ config/settings.py
 .streamlit/
 build/
 dist/
+releases/

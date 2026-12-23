@@ -35,6 +35,7 @@ python -m unittest discover -s tests -v
 ### Windows 실행파일 빌드
 ```powershell
 pip install pyinstaller
+# 이전 빌드는 먼저 releases\YYMMDD_빌드이름\ 으로 옮겨 보관 (Git 제외 폴더)
 pyinstaller --noconfirm SafeContext_Loader.spec   # 결과 : dist/SafeContext_Loader.exe
 ```
 

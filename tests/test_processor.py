@@ -222,5 +222,28 @@ class TestContextFormatter(unittest.TestCase):
         self.assertIn("[TERM_99]", restored)
 
 
+class TestMaskingFormats261224(unittest.TestCase):
+    def _mask(self, text, level=LEVEL_STRICT):
+        return ContextFormatter.mask_with_audit(text, level)
+
+    def test_landline_with_parenthesized_area_code_and_country_code(self):
+        for text in ("02)123-4567", "(02) 123-4567", "(031)123-4567", "+82-2-123-4567"):
+            with self.subTest(text=text):
+                self.assertEqual(self._mask(text, LEVEL_BASIC).masked_text, "[PHONE_1]")
+        # 표기가 달라도 같은 번호는 같은 토큰
+        self.assertEqual(self._mask("02-123-4567 / (02)123-4567 / +82-2-123-4567").masked_text,
+                         "[PHONE_1] / [PHONE_1] / [PHONE_1]")
+
+    def test_compound_and_unitless_korean_amounts(self):
+        for text in ("1억 2천만원", "1억 2,000만원", "2.5억", "1억 2천만", "3천만원", "1,200만원"):
+            with self.subTest(text=text):
+                self.assertEqual(self._mask(text).masked_text, "[AMOUNT_1]")
+
+    def test_quantities_and_serials_are_not_masked(self):
+        for text in ("1억 개", "2억 건 처리", "1억 2천만 개", "3조 편성", "코드(02)", "항목 2) 100-2000"):
+            with self.subTest(text=text):
+                self.assertEqual(self._mask(text).masked_text, text)
+
+
 if __name__ == "__main__":
     unittest.main()
